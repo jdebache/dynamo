@@ -706,6 +706,34 @@ impl Model {
             .sum()
     }
 
+    /// Return `(prefill_workers, decode_workers)` for this model's currently
+    /// registered topology.
+    ///
+    /// **Decode** count: sum of `worker_count()` across every WorkerSet that
+    /// advertises a chat or completions engine. Each WorkerSet's count comes
+    /// from its `instance_count_rx`, which is wired to the decode endpoint.
+    ///
+    /// **Prefill** count: sum of `worker_count()` across every prefill
+    /// WorkerSet. Discovery gives each role its own admitted instance watcher,
+    /// so the count reflects the workers available to that committed set.
+    ///
+    /// Used by the HTTP `topology_ready` gate. WorkerSets that are neither
+    /// prefill nor decode (pure embeddings, images, etc.) do not contribute.
+    pub fn topology_worker_counts(&self) -> (usize, usize) {
+        let mut prefill = 0usize;
+        let mut decode = 0usize;
+        for entry in self.worker_sets.iter() {
+            let ws = entry.value();
+            if ws.has_decode_engine() {
+                decode += ws.worker_count();
+            }
+            if ws.is_prefill_set() {
+                prefill += ws.worker_count();
+            }
+        }
+        (prefill, decode)
+    }
+
     // -- Internal helpers --
 
     /// Return the appropriate error when no servable WorkerSet was found.
